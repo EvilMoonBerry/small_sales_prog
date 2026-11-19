@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: small-sales-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ssales}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ssales}
+      POSTGRES_DB: ${POSTGRES_DB:-ssales}
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docekr-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ssales} -d ${POSTGRES_DB:-ssales}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  pgdata:
