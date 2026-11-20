@@ -6,3 +6,28 @@ load_dotenv()
 POSTGRES_URL = os.getenv("POSTGRES_URL", "postgresql://ssales:ssales@localhost:5433/ssales")
 MONGO_URL = os.getenv("MONGO_URL", "mongodb://localhost:27017/?directConnection=true")
 MONGO_DB = os.getenv("MONGO_DB", "ssales")
+
+# Database split map SQL 12/ noSQL 12/ Both 12
+
+#small and exact data
+SQL_DB = [
+    "Country","Region","City","Unit_Price", "Discount_Percentage", "Cost_Amount", "Profit", "Payment_Method","Sales_Representative", "Promotion_Code","Inventory_Level","Store_Name",
+]
+
+#flexible data 
+NOSQL_DB =["Customer_Name","Customer_Age","Customer_Gender","Customer_Segment","Product_Name","Product_Subcategory","Shipping_Method","Delivery_Days","Return_Flag","Return_Reason","Customer_Rating","Order_Year",
+]
+# Data that both need for join and filttering
+BOTH_DB =["Transaction_ID","Order_ID","Customer_ID","Store_ID","Product_ID","Order_Time","Order_Status","Sales_Channel","Product_Category","Quantity","Sales_Amount",
+]
+
+
+KEYS = [
+    "Transaction_ID","Order_ID","Customer_ID","Store_ID","Product_ID"
+]
+
+#User shoudl not touch otherwise need to calculate later again
+CALCULATED = [
+    "Sales_Amount", "Profit", "Order_Year"
+]
+
