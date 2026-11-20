@@ -18,7 +18,7 @@ SQL_DB = [
 NOSQL_DB =["Customer_Name","Customer_Age","Customer_Gender","Customer_Segment","Product_Name","Product_Subcategory","Shipping_Method","Delivery_Days","Return_Flag","Return_Reason","Customer_Rating","Order_Year",
 ]
 # Data that both need for join and filttering
-BOTH_DB =["Transaction_ID","Order_ID","Customer_ID","Store_ID","Product_ID","Order_Time","Order_Status","Sales_Channel","Product_Category","Quantity","Sales_Amount",
+BOTH_DB =["Transaction_ID","Order_ID","Customer_ID","Store_ID","Product_ID","Order_Time","Order_Status","Sales_Channel","Product_Category","Quantity","Sales_Amount","Order_date",
 ]
 
 
@@ -30,4 +30,5 @@ KEYS = [
 CALCULATED = [
     "Sales_Amount", "Profit", "Order_Year"
 ]
+
 

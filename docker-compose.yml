@@ -10,7 +10,7 @@ services:
       - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./sql/schema.sql:/docekr-entrypoint-initdb.d/01-schema.sql:ro
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ssales} -d ${POSTGRES_DB:-ssales}"]
       interval: 5s
@@ -31,6 +31,27 @@ services:
       timeout: 5s
       retries: 20
       start_period: 10s
+
+  adminer:
+    image: adminer:4
+    profiles: ["tools"]
+    ports:
+      - "8082:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  mongo-express:
+    image: mongo-express:1
+    profiles: ["tools"]
+    ports:
+      - "8081:8081"
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://mongo:27017/?directConnection=true
+      ME_CONFIG_BASICAUTH: "false"
+    depends_on:
+      mongo:
+        condition: service_healthy
 volumes:
   pgdata:
   mongodata:
