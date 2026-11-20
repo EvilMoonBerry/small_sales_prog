@@ -13,7 +13,7 @@ SQL_DATATABLE = "data_table"
 
 MONGO_CUSTOMERS = "customers"
 MONGO_PRODUCTS = "products"
-MONGO_PURCHASES = "purhcases"
+MONGO_PURCHASES = "purchases"
 MONGO_DATATABLE = "data_table"
 
 
@@ -40,6 +40,10 @@ KEYS = [
 CALCULATED = [
     "Sales_Amount", "Profit", "Order_Year"
 ]
+
+EVERYTHING = SQL_DB + NOSQL_DB+BOTH_DB
+
+WORKER_TIME = float(os.getenv("WORKER_TIME", "1"))
 
 def owner_of(column):
     if column in BOTH_DB:

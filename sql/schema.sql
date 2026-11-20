@@ -29,8 +29,12 @@ CREATE TABLE IF NOT EXISTS purchases (
     payment_method TEXT,
     sales_representative TEXT,
     promotion_code TEXT,
-    inventory_level INTEGER
+    inventory_level INTEGER,
+    version INTEGER NOT NULL DEFAULT 1,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+
 -- cv file columns and where stored
 CREATE TABLE IF NOT EXISTS data_table (
     column_name TEXT PRIMARY KEY,
@@ -38,5 +42,7 @@ CREATE TABLE IF NOT EXISTS data_table (
     data_type TEXT,
     example_value TEXT,
     business_meaning TEXT,
-    storage TEXT NOT NULL CHECK (storage IN ('sql', 'both'))
+    storage TEXT NOT NULL CHECK (storage IN ('sql', 'both')),
+    version INTEGER NOT NULL DEFAULT 1,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
