@@ -28,7 +28,7 @@ SQL_DB = [
 NOSQL_DB =["Customer_Name","Customer_Age","Customer_Gender","Customer_Segment","Product_Name","Product_Subcategory","Shipping_Method","Delivery_Days","Return_Flag","Return_Reason","Customer_Rating","Order_Year",
 ]
 # Data that both need for join and filttering
-BOTH_DB =["Transaction_ID","Order_ID","Customer_ID","Store_ID","Product_ID","Order_Time","Order_Status","Sales_Channel","Product_Category","Quantity","Sales_Amount","Order_date",
+BOTH_DB =["Transaction_ID","Order_ID","Customer_ID","Store_ID","Product_ID","Order_Time","Order_Status","Sales_Channel","Product_Category","Quantity","Sales_Amount","Order_Date",
 ]
 
 
@@ -41,4 +41,20 @@ CALCULATED = [
     "Sales_Amount", "Profit", "Order_Year"
 ]
 
+def owner_of(column):
+    if column in BOTH_DB:
+        return "both"
+    if column in SQL_DB:
+        return "sql"
+    if column in NOSQL_DB:
+        return "nosql"
+    raise KeyError(f"Unknown column: {column}")
+
+def validate_ownership():
+    groups = {"SQL_DB":SQL_DB, "NOSQL_DB":NOSQL_DB, "BOTH_DB":BOTH_DB}
+    for name, cols in groups.items():
+        if len(cols) != 12 or len(set(cols)) != 12:
+            raise ValueError(f"{name} must have 12 columns no has: {len(set(cols))}")
+    if len(set(SQL_DB + NOSQL_DB+BOTH_DB)) != 36:
+        raise ValueError("Column appears in different groups")
 
