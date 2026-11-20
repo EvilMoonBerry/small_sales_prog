@@ -7,6 +7,16 @@ POSTGRES_URL = os.getenv("POSTGRES_URL", "postgresql://ssales:ssales@localhost:5
 MONGO_URL = os.getenv("MONGO_URL", "mongodb://localhost:27017/?directConnection=true")
 MONGO_DB = os.getenv("MONGO_DB", "ssales")
 
+SQL_SHOPS = "shops"
+SQL_PURCHASES = "purchases"
+SQL_DATATABLE = "data_table"
+
+MONGO_CUSTOMERS = "customers"
+MONGO_PRODUCTS = "products"
+MONGO_PURCHASES = "purhcases"
+MONGO_DATATABLE = "data_table"
+
+
 # Database split map SQL 12/ noSQL 12/ Both 12
 
 #small and exact data
