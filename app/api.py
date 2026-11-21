@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from app import config, sqldb, nosqldb
 from typing import Literal
 
@@ -38,3 +38,31 @@ def search(q: str ="", scope: Literal["all", "sql", "nosql"]= "all"):
             combine(row, "nosql")
     rows = sorted(results.values(), key=lambda r: r["column_name"])
     return{"query":q, "scope":scope, "count":len(rows), "results":rows}
+
+#one row that has each databases cpy shown separately
+@app.get("/api/rows/{column_name}")
+def get_row(column_name: str):
+    sql_row =sqldb.get_table_row(column_name)
+    nosql_row = nosqldb.get_row(column_name)
+    if sql_row is None and nosql_row is None:
+        raise HTTPException(status_code=404, detail=f"no rows called {column_name}")
+
+    def copy_of(row, versio_field):
+        if row is None:
+            return None
+        return{"version": row.get(versio_field), "values": {field: row.get(field) for field in sqldb.FIELD_EDIT},}
+
+    sql_copy = copy_of(sql_row, "version")
+    nosql_copy=copy_of(nosql_row, "sql_version")
+
+    in_sync = None
+    if sql_copy and nosql_copy:
+        in_sync = sql_copy["version"] == nosql_copy["version"]
+
+    return {
+        "column_name": column_name,
+        "storage": (sql_row or nosql_row)["storage"],
+        "sql": sql_copy,
+        "nosql": nosql_copy,
+        "in_sync": in_sync,
+    }

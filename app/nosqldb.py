@@ -33,6 +33,13 @@ def search_row(text):
     docs = get_db()[config.MONGO_DATATABLE].find(query).sort("_id")
     return [{"column_name": doc.pop("_id"),**doc} for doc in docs]
 
+def get_row(column_name):
+    col = get_db()[config.MONGO_DATATABLE].find_one({"_id": column_name})
+    if col is None:
+        return None
+    col["column_name"] = col.pop("_id")
+    return col
+
 if __name__ == "__main__":
     start_mongo_tables()
     db = get_db()
