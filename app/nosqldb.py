@@ -1,5 +1,8 @@
+import re
 from pymongo import MongoClient, TEXT
 from app import config
+
+FIELD_EDIT = ["description","data_type","example_value","business_meaning"]
 
 _client = None
 
@@ -22,6 +25,13 @@ def start_mongo_tables():
     for table in TABLES:
         if table not in tables:
             db.create_collection(table)
+
+#Return in MongoDB that contains "text" in its field. Rename _id to match sql
+def search_row(text):
+    model = {"$regex": re.escape(text), "$options": "i"}
+    query = {"$or": [{field:model} for field in FIELD_EDIT]}
+    docs = get_db()[config.MONGO_DATATABLE].find(query).sort("_id")
+    return [{"column_name": doc.pop("_id"),**doc} for doc in docs]
 
 if __name__ == "__main__":
     start_mongo_tables()

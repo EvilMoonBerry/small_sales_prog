@@ -23,6 +23,13 @@ def get_table_row(column_name):
     with connect() as conn:
         return conn.execute(query, (column_name,)).fetchone()
 
+# Return rows in PostgreSQL that contains "text" in its field
+def search_row(text):
+    search_cond = sql.SQL(" OR ").join(sql.SQL("{} ILIKE %(pattern)s").format(sql.Identifier(field)) for field in FIELD_EDIT)
+    query = sql.SQL("SELECT * FROM {table} WHERE {conditions} ORDER BY column_name").format(table=sql.Identifier(config.SQL_DATATABLE),conditions=search_cond)
+    with connect() as conn:
+        return conn.execute(query, {"pattern": f"%{text}%"}).fetchall()
+
 # Update row and record change in the outbox
 def update_table_row(column_name, expected_version,changes):
     unknown = set(changes) - set(FIELD_EDIT)
