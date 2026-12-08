@@ -1,6 +1,7 @@
 import re
-from pymongo import MongoClient, TEXT
+from pymongo import MongoClient, TEXT, ReturnDocument
 from app import config
+from app.sqldb import FIELD_EDIT, VersionConflict
 
 FIELD_EDIT = ["description","data_type","example_value","business_meaning"]
 
@@ -39,6 +40,22 @@ def get_row(column_name):
         return None
     col["column_name"] = col.pop("_id")
     return col
+
+def update_row(column_name, expected_ver, changes):
+    unknown = set(changes) - set(FIELD_EDIT)
+    if unknown:
+        raise ValueError(f"Cant edit: {unknown}")
+    if not changes:
+        raise ValueError("Nothing changed")
+    doc = get_db()[config.MONGO_DATATABLE].find_one_and_update(
+        {"_id": column_name,"storage":"nosql","doc_version": expected_ver},
+        {"$set": changes, "$inc": {"doc_version":1}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if doc is None:
+        raise VersionConflict(f"{column_name}: not found of {expected_ver} out of date")
+    doc["column_name"] = doc.pop("_id")
+    return doc
 
 if __name__ == "__main__":
     start_mongo_tables()

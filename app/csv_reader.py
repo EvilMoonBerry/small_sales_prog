@@ -47,6 +47,8 @@ def write_mongo(data):
             doc = {k: v for k, v in d.items() if k != "column_name"}
             if d["storage"] == "both":
                 doc["sql_version"] = 1
+            else:
+                doc["doc_version"] =1
             table.replace_one({"_id": d["column_name"]}, doc, upsert=True)
 
 # Print how many rows are in databases for check up

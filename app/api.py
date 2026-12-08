@@ -1,6 +1,8 @@
 from fastapi import FastAPI, HTTPException
 from app import config, sqldb, nosqldb
 from typing import Literal
+from pydantic import BaseModel
+from app.sqldb import VersionConflict
 
 app = FastAPI(title="small sales program SQL and NiSQL data")
 
@@ -39,6 +41,7 @@ def search(q: str ="", scope: Literal["all", "sql", "nosql"]= "all"):
     rows = sorted(results.values(), key=lambda r: r["column_name"])
     return{"query":q, "scope":scope, "count":len(rows), "results":rows}
 
+
 #one row that has each databases cpy shown separately
 @app.get("/api/rows/{column_name}")
 def get_row(column_name: str):
@@ -52,8 +55,9 @@ def get_row(column_name: str):
             return None
         return{"version": row.get(versio_field), "values": {field: row.get(field) for field in sqldb.FIELD_EDIT},}
 
+    storage = (sql_row or nosql_row)["storage"]
     sql_copy = copy_of(sql_row, "version")
-    nosql_copy=copy_of(nosql_row, "sql_version")
+    nosql_copy=copy_of(nosql_row, "sql_version" if storage == "both" else "doc_version")
 
     in_sync = None
     if sql_copy and nosql_copy:
@@ -66,3 +70,27 @@ def get_row(column_name: str):
         "nosql": nosql_copy,
         "in_sync": in_sync,
     }
+
+
+class EditRequest(BaseModel):
+    version: int
+    changes: dict[str, str]
+
+
+#edit row in database that owns it. shared rows are replicated to mongo
+@app.patch("/api/rows/{column_name}")
+def edit_row(column_name: str, edit:EditRequest):
+    try:
+        storage = config.owner_of(column_name)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"no row called {column_name}")
+    try:
+        if storage in ("sql", "both"):
+            sqldb.update_table_row(column_name, edit.version, edit.changes)
+        else:
+            nosqldb.update_row(column_name, edit.version, edit.changes)
+    except VersionConflict:
+        raise HTTPException(status_code=409, detail= "some one changed this row already")
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    return get_row(column_name)
