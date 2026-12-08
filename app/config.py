@@ -11,8 +11,8 @@ SQL_SHOPS = "shops"
 SQL_PURCHASES = "purchases"
 SQL_DATATABLE = "data_table"
 
-MONGO_CUSTOMERS = "customers"
-MONGO_PRODUCTS = "products"
+#MONGO_CUSTOMERS = "customers"
+#MONGO_PRODUCTS = "products"
 MONGO_PURCHASES = "purchases"
 MONGO_DATATABLE = "data_table"
 

@@ -7,8 +7,8 @@ FIELD_EDIT = ["description","data_type","example_value","business_meaning"]
 _client = None
 
 TABLES = [
-    config.MONGO_CUSTOMERS,
-    config.MONGO_PRODUCTS,
+    #config.MONGO_CUSTOMERS,
+    #config.MONGO_PRODUCTS,
     config.MONGO_PURCHASES,
     config.MONGO_DATATABLE,
 ]
