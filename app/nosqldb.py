@@ -14,6 +14,8 @@ TABLES = [
     config.MONGO_DATATABLE,
 ]
 
+SALE_FIELDS = ["_id", "shared.order_id","shared.customer_id","shared.product_id", "shared.store_id", "shared.order_status", "shared.sales_channel", "shared.product_category", "customer_name", "customer_gender", "customer_segment", "product_name", "product_subcategory", "Shipping_method", "return_reason"]
+
 def get_db():
     global _client
     if _client is None:
@@ -56,6 +58,22 @@ def update_row(column_name, expected_ver, changes):
         raise VersionConflict(f"{column_name}: not found of {expected_ver} out of date")
     doc["column_name"] = doc.pop("_id")
     return doc
+
+#Transaction ID of the sales from Mongo values that contain text
+def search_sales_ids(text):
+    query = {}
+    if text:
+        pattern = {"$regex": re.escape(text), "$options": "i"}
+        query = {"$or":[{field: pattern} for field in SALE_FIELDS]}
+    collection = get_db()[config.MONGO_PURCHASES]
+    return [doc["_id"] for doc in collection.find(query, {"id":1})]
+
+#given sales of MongoDB as transaction_id: document
+def get_sales(transaction_ids):
+    if not transaction_ids:
+        return{}
+    collection = get_db()[config.MONGO_PURCHASES]
+    return {doc["_id"]: doc for doc in collection.find({"_id": {"$in": list(transaction_ids)}})}
 
 if __name__ == "__main__":
     start_mongo_tables()

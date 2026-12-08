@@ -9,6 +9,8 @@ from app import config
 
 FIELD_EDIT = ["description","data_type","example_value","business_meaning"]
 
+SALES_COLUMNS = ["transaction_id","order_id","customer_id","product_id","store_id","order_status","sales_channel","product_category","payment_method","sales_representative","promotion_code","store_name","country","region","city",]
+
 #Rised when the version sent with edit is no loger the row's current version
 class VersionConflict(Exception):
     """Row does not exist or it has been chnged"""
@@ -94,3 +96,28 @@ def sync_status():
 def set_paused(paused):
     with connect() as conn:
         conn.execute("UPDATE worker_control SET paused = %s Where id = 1", (paused,))
+
+#Purchases joined with shops to get in one row a sale with its SQL values
+def _sales_from():
+    return sql.SQL("FROM {p} JOIN {s} USING (store_id)").format(p=sql.Identifier(config.SQL_PURCHASES), s=sql.Identifier(config.SQL_SHOPS))
+
+#Transaction ID of the sales from SQL values that contain text
+def search_sale_ids(text):
+    query = sql.SQL("SELECT transaction_id {from_part}").format(from_part=_sales_from())
+    params = {}
+    if text:
+        cond = sql.SQL(" OR ").join(sql.SQL("{} ILIKE %(pattern)s").format(sql.Identifier(c))for c in SALES_COLUMNS)
+        query = sql.SQL("{} WHERE {}").format(query, cond)
+        params = {"pattern": f"%{text}%"}
+    with connect() as conn:
+        return [row["transaction_id"] for row in conn.execute(query, params)]
+
+#given sales of SQL values as transaction_id: row
+def get_sales(transaction_ids):
+    if not transaction_ids:
+        return{}
+    query = sql.SQL("""
+        SELECT {p}.*, store_name, country, region, city {from_part} WHERE transaction_id = ANY(%(ids)s)
+    """).format(p=sql.Identifier(config.SQL_PURCHASES), from_part=_sales_from())
+    with connect() as conn:
+        return {row["transaction_id"]: row for row in conn.execute(query, {"ids":list(transaction_ids)})}
