@@ -94,3 +94,20 @@ def edit_row(column_name: str, edit:EditRequest):
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
     return get_row(column_name)
+
+#Status of repliaction state
+@app.get("/api/sync-status")
+def get_sync_status():
+    return sqldb.sync_status()
+
+#Stop copying edits to MongoDB
+@app.post("/api/replication/pause")
+def pause_replication():
+    sqldb.set_paused(True)
+    return sqldb.sync_status()
+
+#satrt copying again
+@app.post("/api/replication/resume")
+def resume_replication():
+    sqldb.set_paused(False)
+    return sqldb.sync_status()

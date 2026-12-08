@@ -65,3 +65,32 @@ def update_table_row(column_name, expected_version,changes):
             (column_name, row["version"], Jsonb(payload))
             )
     return row
+
+#replication state change waiting in the outbox and the pause switch
+def sync_status():
+    with connect() as conn:
+        outbox = conn.execute("""
+            SELECT count(*) AS pending, EXTRACT(EPOCH FROM now() - min(created_at)) AS oldest_seconds
+            FROM outbox WHERE processed_at IS NULL
+        """).fetchone()
+        control = conn.execute("SELECT paused FROM worker_control WHERE id=1").fetchone()
+
+    paused = bool(control and control["paused"])
+    pending = outbox["pending"]
+    if paused:
+        state = "paused"
+    elif pending:
+        state = "syncing"
+    else:
+        state ="in_sync"
+    return {
+        "state": state,
+        "paused": paused,
+        "pending": pending,
+        "oldest_seconds": round(outbox["oldest_seconds"], 1) if pending else None,
+    }
+
+#Turn replication True or False
+def set_paused(paused):
+    with connect() as conn:
+        conn.execute("UPDATE worker_control SET paused = %s Where id = 1", (paused,))
