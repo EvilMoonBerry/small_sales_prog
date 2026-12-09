@@ -5,6 +5,8 @@ from pydantic import BaseModel
 from app.sqldb import VersionConflict
 from datetime import date,time
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from fastapi.responses import FileResponse
 
 
 app = FastAPI(title="small sales program SQL and NiSQL data")
@@ -16,6 +18,8 @@ STORE_COLUMNS = ["Store_Name", "Country", "Region", "City"]
 SALE_EDITS = [c for c in config.EVERYTHING if c not in config.KEYS and c not in config.CALCULATED and c not in STORE_COLUMNS]
 
 SALE_REQ = {"Order_Date", "Order_Status", "Qunatity", "Unit_Price", "Discount_Percentage", "Cost_Amount"}
+
+STATIC_DIR = Path(__file__).parent / "static"
 
 #Check if API running
 @app.get("/api/health")
@@ -285,4 +289,9 @@ def get_sale(transaction_id: str):
         in_sync = sql_copy["version"] == nosql_copy["version"]
 
     return {"transaction_id": transaction_id, "sql": sql_copy, "nosql": nosql_copy, "in_sync": in_sync}
+
+# Search page
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
 

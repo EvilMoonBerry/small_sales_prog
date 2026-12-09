@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="eng">
+<head>
+    <meta charset="utf-8">
+    <title> Sales data: SQL +NoSQL</title>
+    <style>
+        :root {
+            --sql: #2563eb;
+            --both:#7c3aed;
+            --nosql: #059669;
+            --ok: #16a34a;
+            --warn: #d97706;
+            --muted: #6b7280;
+            --line: #e5e7eb;
+        }
+        *{ box-sizing: border-box;}
+        body {margin: 0; font-family: system-ui, sans-serif; color: #111827; background: #f9fafb;}
+        header {
+            display: flex; align-items: center; gap: 16px;
+            padding: 12px 24px;background: white; border-bottom: 1px solid var(--line);
+        }
+        header h1 {font-size: 18px; margin: 0; flex: 1;}
+        .badge {
+            display: inline-block; padding:4px 10px; border-radius: 999px ;
+            font-size: 13px; font-weight: 600; color: white;
+        }
+        .badge.in_sync {background: var(--ok);}
+        .badge.syncing {background: var(--warn);}
+        .badge.paused {background: var(--muted);}
+        button{
+            font: inherit; padding: 6px 12px; border: 1px solid var(--line);
+            border-radius: 6px; background: white; cursor: pointer;
+        }
+        button:hover {background: #f3f4f6;}
+        main {padding: 24px;}
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Sales data in PostgreSQL + MongoDB</h1>
+        <span id="sync-badge" class="badge">...</span>
+        <button id="pause-button">Pause replication</button>
+    </header>
+    <main id="main">
+
+    </main>
+    <script>
+        //Call the API and return the JSON
+        async function api(path, options ={}) {
+            const response = await fetch(path, {headers: {"Content-type": "application/json"},...options});
+            const data = await response.json();
+            if (!response.ok){
+                const detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+                const console = new Error(detail);
+                error.status = response.status;
+                throw error;
+            }
+            return data;
+        }
+
+        //Sync inicator and pause button
+        let replicationPaused = false;
+
+        function showSyncStatus(status) {
+            const badge = document.getElementById("sync-badge")
+            badge.className = "badge " + status.state;
+            if (status.state === "in_sync"){
+                badge.textContent = "In sync";
+            }else if (status.state === "syncing"){
+                badge.textContent = `Syncing: ${status.pending} pending`
+            }else{
+                badge.textContent = status.pending ? `Replication paused: ${status.pending} waiting` : "Replication paused"
+            }
+            replicationPaused = status.paused;
+            document.getElementById("pause-button").textContent = status.paused ? "Resume repliaction" : "Pause replication"
+        }
+
+        async function refreshSyncStatus() {
+            try{
+                showSyncStatus(await api("/api/sync-status"));
+            } catch (error){
+                const badge = document.getElementById("sync-badge");
+                badge.className = "badge paused";
+                badge.textContent = "API not reachable";
+            }
+        }
+
+        document.getElementById("pause-button").addEventListener("click", async () => {
+            const action = replicationPaused ? "resume" : "pause";
+            showSyncStatus(await api(`/api/replication/${action}`, {method: "POST"}));
+        });
+        // start and keep the indicator up to date
+        let schema = null;
+
+        async function start(){
+            schema = await api("/api/schema");
+            refreshSyncStatus();
+            setInterval(refreshSyncStatus, 2000);
+        }
+
+        start();
+    </script>
+</body>
+</html>
