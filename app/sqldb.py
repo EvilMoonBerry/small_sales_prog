@@ -2,14 +2,15 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-
+from decimal import Decimal
 from app import config
 
 # PostgresSQL access for the data rows
-
 FIELD_EDIT = ["description","data_type","example_value","business_meaning"]
 
 SALES_COLUMNS = ["transaction_id","order_id","customer_id","product_id","store_id","order_status","sales_channel","product_category","payment_method","sales_representative","promotion_code","store_name","country","region","city",]
+
+RECALC_COLUMNS = {"quantity","unit_price","discount_percentage", "cost_amount"}
 
 #Rised when the version sent with edit is no loger the row's current version
 class VersionConflict(Exception):
@@ -121,3 +122,40 @@ def get_sales(transaction_ids):
     """).format(p=sql.Identifier(config.SQL_PURCHASES), from_part=_sales_from())
     with connect() as conn:
         return {row["transaction_id"]: row for row in conn.execute(query, {"ids":list(transaction_ids)})}
+
+# Make value strable as JSON in the outbox
+def _json_value(value):
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    return value
+
+# update the PostreSQL  part of the sale 
+def update_sale(transaction_id, expected_version, changes):
+    table = sql.Identifier(config.SQL_PURCHASES)
+    with connect() as conn:
+        current = conn.execute( sql.SQL("SELECT * FROM {} WHERE transaction_id = %s FOR UPDATE").format(table),(transaction_id,)).fetchone()
+        if current is None or current["version"] != expected_version:
+            raise VersionConflict(f"{transaction_id}: not found or {expected_version} out of date")
+
+        changes = dict(changes)
+        if RECALC_COLUMNS & changes.keys():
+            new = {**current, **changes}
+            sales = (Decimal(new["quantity"]) * new["unit_price"] * (1 - new["discount_percentage"] / 100)).quantize(Decimal("0.01"))
+            changes["sales_amount"] = sales
+            changes["profit"] = sales - new["cost_amount"]
+
+        set_parts = sql.SQL(", ").join(sql.SQL("{} = {}").format(sql.Identifier(c), sql.Placeholder(c)) for c in changes)
+        row = conn.execute(sql.SQL("""
+            UPDATE {table} SET {set_parts}, version = version + 1, updated_at = now() WHERE transaction_id = %(transaction_id)s AND version = %(expected_version)s RETURNING *
+        """).format(table=table, set_parts=set_parts), {**changes, "transaction_id": transaction_id, "expected_version":expected_version}
+        ).fetchone()
+
+        payload = {c.lower(): _json_value(row[c.lower()]) for c in config.BOTH_DB if c != "Transaction_ID"}
+        conn.execute("""
+            INSERT INTO outbox (entity, record_id, op, version, payload)
+            VALUES ('purchases', %s, 'upsert', %s, %s)
+        """, (transaction_id, row["version"], Jsonb(payload)))
+    return row
+

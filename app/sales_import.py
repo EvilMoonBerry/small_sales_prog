@@ -149,6 +149,7 @@ def write_mongo(rows):
             "shared":{c.lower(): to_mongo(r[c]) for c in config.BOTH_DB if c != "Transaction_ID"},
             **{c.lower(): to_mongo(r[c]) for c in config.NOSQL_DB},
             "sql_version": 1,
+            "doc_version": 1,
         }
         operations.append(ReplaceOne({"_id": r["Transaction_ID"]}, doc, upsert=True))
     for start in range(0, len(operations), BATCH_SIZE):

@@ -75,6 +75,13 @@ def get_sales(transaction_ids):
     collection = get_db()[config.MONGO_PURCHASES]
     return {doc["_id"]: doc for doc in collection.find({"_id": {"$in": list(transaction_ids)}})}
 
+#change NoSQL part of sale in MongoDB
+def update_sale(transaction_id, expected_version, changes):
+    doc = get_db()[config.MONGO_PURCHASES].find_one_and_update({"_id": transaction_id, "doc_version": expected_version}, {"$set": changes, "$inc": {"doc_version":1}}, return_document=ReturnDocument.AFTER)
+    if doc is None:
+        raise VersionConflict(f"{transaction_id}. not found or {expected_version} out of date")
+    return doc
+
 if __name__ == "__main__":
     start_mongo_tables()
     db = get_db()

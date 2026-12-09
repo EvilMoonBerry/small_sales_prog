@@ -13,7 +13,12 @@ from app.nosqldb import get_db
 ENTITY_COL = {
     "data_table": config.MONGO_DATATABLE
 }
+#Where outbox entity goes in MongoDB
 BATCH_SIZE = 100
+ENTITY_TARGETS = {
+    "data_table": (config.MONGO_DATATABLE, ""),
+    "purchases": (config.MONGO_PURCHASES, "shared.")
+}
 
 # return true if user paused replication
 def is_paused(conn):
@@ -67,6 +72,26 @@ def run():
             except PyMongoError as error:
                 print(f"MongoDB error {error}")
                 time.sleep(5)
+
+#Apply one otbox event to MongoDB
+def apply_event(db, event):
+    collection_name ,prefix = ENTITY_TARGETS[event["entity"]]
+    collection = db[collection_name].with_options(write_concern=WriteConcern("majority"))
+    if event["op"] == "delete":
+        collection.delete_one({"_id": event["record_id"]})
+        return
+
+    new_values = {prefix + field: value for field, value in event["payload"].items()}
+
+    if event["entity"] == "purchses" and event["payload"].get("order_date"):
+        new_values["order_year"] = int(event["payload"]["order_date"][:4])
+
+    try:
+        collection.update_one(
+            {"_id": event["record_id"], "sql_version": {"$lt": event["version"]}}, {"$set": {**new_values, "sql_version": event["version"]}},upsert=True
+        )
+    except DuplicateKeyError:
+        pass
 
 if __name__ =="__main__":
     try:
