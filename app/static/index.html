@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="eng">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <title> Sales data: SQL +NoSQL</title>
+    <link rel="icon" href="data:,">
     <style>
         :root {
             --sql: #2563eb;
@@ -32,7 +33,38 @@
             border-radius: 6px; background: white; cursor: pointer;
         }
         button:hover {background: #f3f4f6;}
+        button:disabled {opacity: 0.5; cursor: default;}
         main {padding: 24px;}
+
+        .toolbar {display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px;}
+        .segmented {display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden;}
+        .segmented button {border: 0; border-radius: 0; border-right: 1px solid var(--line);}
+        .segmented button:last-child {border-right: 0;}
+        .segmented button.active {background: #111827; color:white;}
+        #search-box {font:inherit; padding:  6px 10px; border: 1px solid var(--line); border-radius: 8px;}
+        .resul-info {color: var(--muted);font-size: 14px; margin-bottom: 8px;}
+        .pager {display: flex; align-items: center; gap: 8px;margin-top: 12px; font-size: 14px;}
+        .table-wrap {overflow-x:auto; background: white;border: 1px solid var(--line); border-radius: 8px;}
+        table {border-collapse: collapse; width: 100%; font-size: 14px;}
+        th, td {padding: 8px 12px; text-align:left; border-bottom: 1px solid var(--line);white-space: nowrap;}
+        th {background: #f9fafb; font-weight: 600; border-bottom-width: 3px;}
+        th.sql {border-bottom-color: var(--sql);}
+        th.nosql {border-bottom-color: var(--nosql);}
+        th.both {border-bottom-color: var(--both);}
+        td.wrap {white-space: normal; min-width: 240px;}
+        tbody tr {cursor: pointer;}
+        tbody tr:hover {background: #f3f4f6;}
+        td.number {text-align: right; font-variant-numeric: tabular-nums;}
+        .empty {color: var(--muted);}
+        mark {background: #fef08a; padding: 0;}
+        .tag{ display: inline-block;padding:  1px 7px; border-radius: 999px; font-size: 12px;font-weight: 600; color: white;margin-right: 4px;}
+        .tag.sql{background: var(--sql);}
+        .tag.nosql{background: var(--nosql);}
+        .tag.both{background: var(--both);}
+        .legend{font-size: 13px; color:var(--muted);}
+        .legend .tag {margin-left: 8px;}
+        .message {padding: 24px; text-align: center; color: var(--muted);}
+        .error {color: #b91c1c;}
     </style>
 </head>
 <body>
@@ -41,8 +73,29 @@
         <span id="sync-badge" class="badge">...</span>
         <button id="pause-button">Pause replication</button>
     </header>
-    <main id="main">
 
+    <main id="main">
+        <div class="toolbar">
+            <div class="segmented" id="data-switch">
+                <button data-value="sales">Sales</button>
+                <button data-value="dictionary"> Data dictionary</button>
+            </div>
+            <div class="segmented" id="scope-tabs">
+                <button data-value="all">All data</button>
+                <button data-value="sql">SQL (PostgreSQL)</button>
+                <button data-value="nosql">NoSQL (MongoDB)</button>
+            </div>
+            <form id="search-form">
+                <input id="search-box" type="search" placeholder="Search...">
+                <button type="submit">Search</button>
+            </form>
+            <span class="legend">
+                Stored in:<span class="tag sql"> SQL only</span><span class="tag both">Both</span><span class="tag nosql"> NoSQL only</span>
+            </span>
+        </div>
+        <div class="resul-info" id="result-info"></div>
+        <div class="table-wrap" id="results"></div>
+        <div class="pager" id="pager"></div>
     </main>
     <script>
         //Call the API and return the JSON
@@ -51,7 +104,7 @@
             const data = await response.json();
             if (!response.ok){
                 const detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
-                const console = new Error(detail);
+                const error = new Error(detail);
                 error.status = response.status;
                 throw error;
             }
@@ -72,7 +125,7 @@
                 badge.textContent = status.pending ? `Replication paused: ${status.pending} waiting` : "Replication paused"
             }
             replicationPaused = status.paused;
-            document.getElementById("pause-button").textContent = status.paused ? "Resume repliaction" : "Pause replication"
+            document.getElementById("pause-button").textContent = status.paused ? "Resume replication" : "Pause replication"
         }
 
         async function refreshSyncStatus() {
@@ -89,13 +142,178 @@
             const action = replicationPaused ? "resume" : "pause";
             showSyncStatus(await api(`/api/replication/${action}`, {method: "POST"}));
         });
-        // start and keep the indicator up to date
+        
         let schema = null;
+
+        //ownership of map (sql,nosql,both)
+        function ownerOf(column){
+            if (schema.shared.includes(column)) return "both";
+            if (schema.sql_only.includes(column)) return "sql";
+            if (schema.nosql_only.includes(column)) return "nosql";
+        }
+
+        //Making text safe to put into HTML
+        function escapeHTML(text){
+            return String(text).replace(/[&<>"']/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]));
+        }
+
+
+        //Highlight searched text, numbers with two decimals, empty as - 
+        const MONEY = ["Unit_Price", "Cost_Amount", "Sales_Amount", "Profit"];
+        function formatValue(column, value){
+            if (value===null || value === undefined || value === ""){
+                return '<span class="empty">-</span>';
+            }
+            let text= MONEY.includes(column) ? Number(value).toFixed(2) : String(value);
+            text = escapeHTML(text);
+            const q = state.q.trim();
+            if(q){
+                const pattern = new RegExp(escapeHTML(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),"gi");
+                text = text.replace(pattern, m => `<mark>${m}</mark>`);
+            }
+            return text;
+        }
+
+        function tags(list){
+            const labels = {sql: "SQL", nosql: "NoSQL", both: "Both"};
+            return list.map(where => `<span class="tag ${where}">${labels[where]}</span>`).join("");
+        }
+
+        const PAGE_SIZE = 50;
+
+        // What is shown now
+        const params = new URLSearchParams(location.search);
+        const state = {
+            data: params.get("data") || "sales",
+            scope: params.get("scope") || "all",
+            q: params.get("q") || "",
+            offset: 0,
+        };
+
+        //which cales columsn are shown 
+        const SALES_COLUMS ={
+            all:["Transaction_ID", "Order_ID", "Customer_Name", "Product_Name", "City", "Quantity", "Sales_Amount", "Payment_Method", "Order_Status"],
+            sql:["Transaction_ID", "Order_Date", "City", "Product_Category", "Quantity", "Unit_Price", "Discount_Percentage", "Sales_Amount", "Profit","Payment_Method"],
+            nosql:["Transaction_ID", "Order_Date", "Customer_Name", "Customer_Age", "Product_Name", "Quantity", "Sales_Amount", "Shipping_Method", "Return_Flag", "Customer_Rating"],
+        };
+
+        function setActive(groupId, value){
+            for (const button of document.querySelectorAll(`#${groupId} button`)) {
+                button.classList.toggle("active", button.dataset.value === value);
+            }
+        }
+
+        async function runSearch(){
+            setActive("data-switch", state.data);
+            setActive("scope-tabs", state.scope);
+            document.getElementById("search-box").value = state.q;
+            history.replaceState(null, "", `?data=${state.data}&scope=${state.scope}&q=${encodeURIComponent(state.q)}`);
+
+            const results = document.getElementById("results");
+            const info = document.getElementById("result-info");
+            results.innerHTML = `<div class="message">Searching</div>`;
+            document.getElementById("pager").innerHTML = "";
+            try{
+                if (state.data === "sales"){
+                    const url = `/api/sales/search?q=${encodeURIComponent(state.q)}&scope=${state.scope}` + `&limit=${PAGE_SIZE}&offset=${state.offset}`;
+                    showSales(await api(url));
+                }else{
+                    showDictionary(await api(`/api/search?q=${encodeURIComponent(state.q)}&scope=${state.scope}`));
+                }
+            }catch (error){
+                info.textContent = "";
+                results.innerHTML = `<div class="message error">Search failed: ${escapeHTML(error.message)}</div>`;
+            }
+        }
+
+        function scopeText(){
+            return {all:"both databases", sql: "PostgreSQL", nosql: "MongoDB"}[state.scope];
+        }
+
+        function showSales(data){
+            const columns = SALES_COLUMS[state.scope];
+            const last = data.offset + data.results.length;
+            document.getElementById("result-info").textContent = data.total ? `Sales ${data.offset + 1}-${last} of ${data.total.toLocaleString()} found in ${scopeText()}` : `No sales found in ${scopeText()}`;
+
+            if(!data.results.length){
+                document.getElementById("results").innerHTML = `<div class="message">No sales match.</div>`;
+                return;
+            }
+            const head = columns.map(c => `<th class="${ownerOf(c)}">${c.replaceAll("_", " ")}</th>`).join("");
+            const rows = data.results.map( r =>{
+                const cells = columns.map(c =>{
+                    const numeric = typeof r.values[c] === "number" ? ' class="number"' : "";
+                    return `<td${numeric}>${formatValue(c, r.values[c])}</td>`;
+                }).join("");
+                return `<tr data-id="${escapeHTML(r.transaction_id)}">${cells}<td>${tags(r.matched_in)}</td></tr>`;
+            }).join("");
+            document.getElementById("results").innerHTML = `<table><thead><tr>${head}<th>Found in</th></tr></thead><tbody>${rows}</tbody></table>`;
+
+            const pager = document.getElementById("pager");
+            pager.innerHTML = `<button id="prev-page" ${data.offset === 0 ? "disabled" : ""}> Previous</button>` + `<span>Page ${Math.floor(data.offset / PAGE_SIZE) +1} of ${Math.max(1, Math.ceil(data.total / PAGE_SIZE))}</span>` + `<button id="next-page" ${last >= data.total ? "disabled" : ""}> next </button>`;
+            document.getElementById("prev-page").onclick = () => {state.offset -= PAGE_SIZE; runSearch();};
+            document.getElementById("next-page").onclick = () => {state.offset += PAGE_SIZE; runSearch();};
+        }
+
+        function showDictionary(data){
+                document.getElementById("result-info").textContent = `${data.count} of 36 dictionary rows was found in ${scopeText()}`;
+                if (!data.results.length){
+                    document.getElementById("results").innerHTML = '<div class="message">No dictionary rows match.</div>';
+                    return;
+                }
+                const rows = data.results.map(r => `
+                    <tr data-id="${escapeHTML(r.column_name)}">
+                        <td><strong>${formatValue("", r.column_name)}</strong></td>
+                        <td>${tags([r.storage])}</td>
+                        <td class="wrap">${formatValue("",r.values.description)}</td>
+                        <td>${formatValue("", r.values.data_type)}</td>
+                        <td>${formatValue("", r.values.example_value)}</td>
+                        <td class="wrap">${formatValue("",r.values.business_meaning)}</td>
+                        <td>${tags(r.matched_in)}</td>
+                    </tr>`).join("");
+                document.getElementById("results").innerHTML = `
+                    <table><thead><tr>
+                        <th>Column</th><th>Stored in</th><th>Description</th><th>Type</th>
+                        <th>Example</th><th>Business meaning</th><th>Found in </th>
+                    </tr></thead><tbody>${rows}</tbody></table>`;
+            }
+
+        //Buttons and the search box
+        document.getElementById("data-switch").addEventListener("click", event => {
+            if (!event.target.dataset.value) return;
+            state.data = event.target.dataset.value;
+            state.offset = 0;
+            runSearch();
+        });
+
+        document.getElementById("scope-tabs").addEventListener("click", event => {
+            if (!event.target.dataset.value) return;
+            state.scope = event.target.dataset.value;
+            state.offset = 0;
+            runSearch();
+        });
+
+        document.getElementById("search-form").addEventListener("submit", event => {
+            event.preventDefault();
+            state.q = document.getElementById("search-box").value;
+            state.offset = 0;
+            runSearch();
+        });
+
+        document.getElementById("results").addEventListener("click", event => {
+            const row = event.target.closest("tr[data-id]");
+            if (row) openRecord(state.data, row.dataset.id);
+        });
+
+        function openRecord(kind, id){
+            console.log("open", kind, id);
+        }
 
         async function start(){
             schema = await api("/api/schema");
             refreshSyncStatus();
             setInterval(refreshSyncStatus, 2000);
+            runSearch();
         }
 
         start();
