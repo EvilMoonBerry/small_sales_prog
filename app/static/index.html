@@ -65,7 +65,37 @@
         .legend .tag {margin-left: 8px;}
         .message {padding: 24px; text-align: center; color: var(--muted);}
         .error {color: #b91c1c;}
-    </style>
+
+        #backdrop {position:fixed; inset: 0; background: rgba(17, 24, 39, 0.35); display:none;}
+        #backdrop.open {display: block;}
+        #panel {
+            position:fixed; top: 0; right: 0; bottom: 0; width: min(760px, 100%);
+            background: white; box-shadow: -8px 0 24px rgba(0,0,0,0.12);
+            overflow-y: auto; padding: 20px 24px; display: none;
+        }
+        #panel.open {display: block;}
+        .panel-head {display: flex; align-items: center; gap: 12px; margin-bottom: 4px;}
+        .panel-head h2 {margin: 0; font-size: 20px; flex:1;}
+        .sync-line {font-size: 14px; margin: 4px 0 16px;}
+        .sync-line.ok {color: var(--ok);}
+        .sync-line.waiting {color: var(--warn); font-weight: 600;}
+        .group {margin-bottom: 20px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden;}
+        .group h3 {
+            margin: 0; padding: 8px 12px;font-size: 14px; color: white;
+            display: flex; justify-content: space-between;
+        }
+        .group h3 small {font-weight: 400; opacity: 0.9;}
+        .group.sql h3 {background: var(--sql);}
+        .group.nosql h3 {background: var(--nosql);}
+        .group.both h3 {background: var(--both);}
+        .group table th {border-bottom-width: 1px; font-size: 13px; color:var(--muted);}
+        .group td {white-space: normal;}
+        .group td:first-child {color: var(--muted); width: 200px;}
+        tr.differs td {background: #fef3c7;}
+        .match {color:var(--ok); font-weight: 700;}
+        .differs-mark{color:var(--warn);font-weight: 700;}
+        .versions {font-size: 12px; color: var(--muted);}
+</style>
 </head>
 <body>
     <header>
@@ -97,6 +127,9 @@
         <div class="table-wrap" id="results"></div>
         <div class="pager" id="pager"></div>
     </main>
+
+    <div id="backdrop"></div>
+    <aside id="panel" aria-label="Record"></aside>
     <script>
         //Call the API and return the JSON
         async function api(path, options ={}) {
@@ -131,6 +164,7 @@
         async function refreshSyncStatus() {
             try{
                 showSyncStatus(await api("/api/sync-status"));
+                reloadRecord();
             } catch (error){
                 const badge = document.getElementById("sync-badge");
                 badge.className = "badge paused";
@@ -300,14 +334,139 @@
             runSearch();
         });
 
+        //click open the row in the record panel
         document.getElementById("results").addEventListener("click", event => {
             const row = event.target.closest("tr[data-id]");
             if (row) openRecord(state.data, row.dataset.id);
         });
 
-        function openRecord(kind, id){
-            console.log("open", kind, id);
+        //The record shown in the panel
+        let current= null;
+
+        const DICTONARY_FIELD = ["description", "data_type", "example_value", "business_meaning"];
+        const FIELD_LABELS = {description: "Description", data_type: "Data type", example_value:"Example value", business_meaning:"Business meaning",};
+
+        function label(column){
+            return FIELD_LABELS[column] || column.replaceAll("_"," ");
         }
+
+        // Show value in panel
+        function plainValue(column, value){
+            if(value === null || value === undefined || value === ""){
+                return '<span class="empty">-</span>';
+            }
+            return escapeHTML(MONEY.includes(column) ? Number(value).toFixed(2) : String(value));
+        }
+
+        function sameValue(a,b){
+            const empty = v => v === null || v === undefined || v === "";
+            if (empty(a) && empty(b)) return true;
+            return String(a)=== String(b);
+        }
+
+        async function openRecord(kind, id){
+            current= {kind, id, data:null};
+            document.getElementById("panel").innerHTML = '<div class="message">Loding...</div>';
+            document.getElementById("panel").classList.add("open");
+            document.getElementById("backdrop").classList.add("open");
+            await reloadRecord();
+        }
+
+        function closeRecord(){
+            current = null;
+            document.getElementById("panel").classList.remove("open");
+            document.getElementById("backdrop").classList.remove("open");
+        }
+
+
+        async function reloadRecord(){
+            if (!current) return;
+            const {kind, id} = current;
+            const path = kind === "sales" ? `/api/sales/${encodeURIComponent(id)}` : `/api/rows/${encodeURIComponent(id)}`;
+            try {
+                const data = await api(path);
+                if (!current || current.id !== id) return;
+                current.data = data;
+                drawRecord();
+            } catch (error) {
+                document.getElementById("panel").innerHTML = `<div class="message error">Could not load ${escapeHTML(id)}: ${escapeHTML(error.message)}</div>`;
+            }
+        }
+        // on group of values that the one database holds
+        function singleGroup(owner, title, columns, values){
+            const rows = columns.map(c => `<tr><td>${label(c)}</td><td>${plainValue(c, values[c])}</td></tr>`).join("");
+            return `<section class="group ${owner}"><h3>${title}<small>${columns.length} values</small></h3><table><tbody>${rows}</tbody></table></section>`;
+        }
+
+
+        //qshow values both databases hold and mark them when differ
+        function sharedGroup(columns , sqlValues, nosqlValues){
+            const rows = columns.map(c =>{
+                const same = sameValue(sqlValues[c], nosqlValues[c]);
+                return `
+                    <tr class="${same ? "" : "differs"}">
+                        <td>${label(c)}</td>
+                        <td>${plainValue(c, sqlValues[c])}</td>
+                        <td>${plainValue(c, nosqlValues[c])}</td>
+                        <td>${same ? '<span class="match">match</span>' : '<span class="differs-mark">differs</span>'}</td>
+                    </tr>`;
+            }).join("");
+            return `
+                <section class="group both">
+                    <h3>Shared: Stored in both<small>${columns.length} values</small></h3>
+                    <table>
+                        <thead><tr><th></th><th>PotrgreSQL</th><th>MongoDB</th><th></th></tr></thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </section>`;
+        }
+
+        function syncLine(data){
+            if (data.in_sync == null) return "";
+            if (data.in_sync){
+                return '<p class="sync-line ok">ok MongoDB has the lastes version from PostgreSQL.</p>';
+            }
+            return `<p class="sync-line waiting">Syncing... MongoDB has version ${data.nosql.version},  PostgreSQL has version ${data.sql.version}.</p>`;
+        }
+
+        function drawRecord(){
+            const {kind, id, data} = current;
+            let body = "";
+            let versions = "";
+
+            if (kind === "sales"){
+                const sqlValues = data.sql ? data.sql.values : {};
+                const nosqlValues = data.nosql ? data.nosql.values : {};
+                body = sharedGroup(schema.shared, sqlValues, nosqlValues) + singleGroup("sql", "SQL only: PostgreSQL", schema.sql_only, sqlValues) + singleGroup("nosql", "NoSQL only: MongoDB", schema.nosql_only, nosqlValues);
+                versions = `PostgreSQL version ${data.sql?.version ?? "-"} · MongoDB copy of PostgreSQL version ${data.nosql?.version ?? "-"} · MongoDB-only fields version ${data.nosql?.doc_version ?? "-"}`;
+            } else if (data.storage === "both"){
+                body = sharedGroup(DICTONARY_FIELD, data.sql.values, data.nosql.values);
+                versions = `PostgresSQL version ${data.sql.version} · MongoDB copy of version ${data.nosql.version}`;
+            } else if (data.storage === "sql") {
+                body = singleGroup("sql", "Stored only in PostgreSQL", DICTONARY_FIELD, data.sql.values);
+                versions = `PostgresSQL version ${data.sql.version}`;
+            } else{
+                body = singleGroup("nosql", "Stored only in MongoDB", DICTONARY_FIELD, data.nosql.values);
+                versions = `MongoDB version ${data.nosql.version}}`;
+            }
+
+            const subtitle = kind === "sales" ? "Sale" : `Dictionary row ${tags([data.storage])}`;
+            document.getElementById("panel").innerHTML = `
+                <div class="panel-head">
+                    <h2>${escapeHTML(id)}</h2>
+                    <button id="close-panel">Close</button>
+                </div>
+                <div class="versions">${subtitle}</div>
+                ${syncLine(data)}
+                ${body}
+                <p class="versions">${versions}</p>`;
+            document.getElementById("close-panel").onclick = closeRecord;
+        }
+
+        document.getElementById("backdrop").addEventListener("click", closeRecord);
+        document.addEventListener("keydown", event => { if (event.key === "Escape") closeRecord();
+        });
+
 
         async function start(){
             schema = await api("/api/schema");
