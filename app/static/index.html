@@ -95,6 +95,18 @@
         .match {color:var(--ok); font-weight: 700;}
         .differs-mark{color:var(--warn);font-weight: 700;}
         .versions {font-size: 12px; color: var(--muted);}
+        .panel-head .primary { background: #111827; color: white; border-color: #111827;}
+        .panel-head .primary:hover {background:#374151}
+        .group input, .group select {
+            font: inherit; width: 100%; padding: 4px 8px;
+            border: 1px solid #9ca3af; border-radius:  4px; background: #fffbeb;
+            }
+        .group input.changed, .group select.changed {border-color: var(--warn); border-width: 2px;}
+        .note {font-size: 12px; color: var(--muted);}
+        .notice {padding: 10px 12px; border-radius: 6px; margin: 0 0 16px; font-size: 14px;}
+        .notice.error {background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;}
+        .notice.success {background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0;}
+        .notice ul{margin: 4px 0 0; padding-left: 20px;}
 </style>
 </head>
 <body>
@@ -380,7 +392,7 @@
 
 
         async function reloadRecord(){
-            if (!current) return;
+            if (!current || current.editing) return;
             const {kind, id} = current;
             const path = kind === "sales" ? `/api/sales/${encodeURIComponent(id)}` : `/api/rows/${encodeURIComponent(id)}`;
             try {
@@ -393,20 +405,24 @@
             }
         }
         // on group of values that the one database holds
-        function singleGroup(owner, title, columns, values){
-            const rows = columns.map(c => `<tr><td>${label(c)}</td><td>${plainValue(c, values[c])}</td></tr>`).join("");
+        function singleGroup(owner, title, columns, values, editable = []){
+            const rows = columns.map(c =>{
+                const cell = editable.includes(c) ? editInput(c, values[c]) : plainValue(c, values[c]) + lockNote(c);
+                 return `<tr><td>${label(c)}</td><td>${cell}</td></tr>`;
+            }).join("");
             return `<section class="group ${owner}"><h3>${title}<small>${columns.length} values</small></h3><table><tbody>${rows}</tbody></table></section>`;
         }
 
 
         //qshow values both databases hold and mark them when differ
-        function sharedGroup(columns , sqlValues, nosqlValues){
+        function sharedGroup(columns , sqlValues, nosqlValues, editable =[]){
             const rows = columns.map(c =>{
                 const same = sameValue(sqlValues[c], nosqlValues[c]);
+                const sqlCell = editable.includes(c) ? editInput(c, sqlValues[c]) : plainValue(c, sqlValues[c]) + lockNote(c);
                 return `
                     <tr class="${same ? "" : "differs"}">
                         <td>${label(c)}</td>
-                        <td>${plainValue(c, sqlValues[c])}</td>
+                        <td>${sqlCell}</td>
                         <td>${plainValue(c, nosqlValues[c])}</td>
                         <td>${same ? '<span class="match">match</span>' : '<span class="differs-mark">differs</span>'}</td>
                     </tr>`;
@@ -415,7 +431,7 @@
                 <section class="group both">
                     <h3>Shared: Stored in both<small>${columns.length} values</small></h3>
                     <table>
-                        <thead><tr><th></th><th>PotrgreSQL</th><th>MongoDB</th><th></th></tr></thead>
+                        <thead><tr><th></th><th>PostgreSQL</th><th>MongoDB</th><th></th></tr></thead>
                         <tbody>${rows}</tbody>
                     </table>
                 </section>`;
@@ -434,39 +450,187 @@
             let body = "";
             let versions = "";
 
+            const editable = !current.editing ? [] : kind === "sales" ? schema.sales_editable : (schema.dictionary_editable || schema.editable_fields);
+
             if (kind === "sales"){
                 const sqlValues = data.sql ? data.sql.values : {};
                 const nosqlValues = data.nosql ? data.nosql.values : {};
-                body = sharedGroup(schema.shared, sqlValues, nosqlValues) + singleGroup("sql", "SQL only: PostgreSQL", schema.sql_only, sqlValues) + singleGroup("nosql", "NoSQL only: MongoDB", schema.nosql_only, nosqlValues);
+                body = sharedGroup(schema.shared, sqlValues, nosqlValues, editable) + singleGroup("sql", "SQL only: PostgreSQL", schema.sql_only, sqlValues, editable) + singleGroup("nosql", "NoSQL only: MongoDB", schema.nosql_only, nosqlValues, editable);
                 versions = `PostgreSQL version ${data.sql?.version ?? "-"} · MongoDB copy of PostgreSQL version ${data.nosql?.version ?? "-"} · MongoDB-only fields version ${data.nosql?.doc_version ?? "-"}`;
             } else if (data.storage === "both"){
-                body = sharedGroup(DICTONARY_FIELD, data.sql.values, data.nosql.values);
+                body = sharedGroup(DICTONARY_FIELD, data.sql.values, data.nosql.values, editable);
                 versions = `PostgresSQL version ${data.sql.version} · MongoDB copy of version ${data.nosql.version}`;
             } else if (data.storage === "sql") {
-                body = singleGroup("sql", "Stored only in PostgreSQL", DICTONARY_FIELD, data.sql.values);
+                body = singleGroup("sql", "Stored only in PostgreSQL", DICTONARY_FIELD, data.sql.values, editable);
                 versions = `PostgresSQL version ${data.sql.version}`;
             } else{
-                body = singleGroup("nosql", "Stored only in MongoDB", DICTONARY_FIELD, data.nosql.values);
-                versions = `MongoDB version ${data.nosql.version}}`;
+                body = singleGroup("nosql", "Stored only in MongoDB", DICTONARY_FIELD, data.nosql.values, editable);
+                versions = `MongoDB version ${data.nosql.version}`;
             }
 
             const subtitle = kind === "sales" ? "Sale" : `Dictionary row ${tags([data.storage])}`;
+            const buttons = current.editing 
+                ? '<button id="save-edit" class="primary">Save</button><button id="cancel-edit">Cancel</button>'
+                : '<button id="start-edit" class="primary">Edit</button><button id="close-panel">Close</button>';
             document.getElementById("panel").innerHTML = `
                 <div class="panel-head">
                     <h2>${escapeHTML(id)}</h2>
-                    <button id="close-panel">Close</button>
+                    ${buttons}
                 </div>
                 <div class="versions">${subtitle}</div>
                 ${syncLine(data)}
+                ${noticeHtml()}
                 ${body}
                 <p class="versions">${versions}</p>`;
-            document.getElementById("close-panel").onclick = closeRecord;
-        }
 
-        document.getElementById("backdrop").addEventListener("click", closeRecord);
-        document.addEventListener("keydown", event => { if (event.key === "Escape") closeRecord();
+                const on = (elementId, handler)=>{
+                    const element = document.getElementById(elementId);
+                    if (element) element.onclick = handler;
+                };
+                on("close-panel", closeRecord);
+                on("start-edit", startEditing);
+                on("save-edit", saveEditing);
+                on("cancel-edit", cancelEditing);
+                on("reload-conflict", reloadAfterConflict);
+
+                for (const input of document.querySelectorAll("#panel [data-column]")){
+                    input.addEventListener("input", () =>
+                        input.classList.toggle("changed", input.value !== input.dataset.original));
+                }
+        }
+        // Closing by clicking outside or pressing Esc; not while editing
+        function closeInNotEditing(){
+            if (current && current.editing) return;
+            closeRecord();
+        }
+        document.getElementById("backdrop").addEventListener("click", closeInNotEditing);
+        document.addEventListener("keydown", event =>{
+            if(event.key === "Escape") closeInNotEditing();
         });
 
+        //An input for on field
+        function editInput(column,value){
+            const orginal = value === null || value === undefined ? "" : String(value);
+            const attrs = `data-column="${column}" data-orginal="${escapeHTML(orginal)}"`;
+            if (column === "Return_Flag"){
+                const options = ["", "Yes", "No"].map(v =>
+                `<option value="${v}" ${v=== orginal ? "selected" : ""}>${v || "-"}</option>
+                `).join("");
+                return `<select ${attrs}>${options}</select>`;
+            }
+            const type = column === "Order_Date" ? "date" : column === "Order_Time" ? "time" : "text";
+            const step = column === "Order_Time" ? ' step = "1"' : "";
+            return `<input type="${type}"${step} ${attrs} value="${escapeHTML(orginal)}">`;
+        }
+
+        function lockNote(column){
+            if(!current || !current.editing || current.kind !== "sales") return "";
+            if(["Sales_Amount", "Profit", "Order_Year"].includes(column)) {
+                return '<span class="note">(calculated)</span>';
+            }
+            if (["Transaction_ID","Order_ID","Customer_ID","Store_ID","Product_ID"].includes(column)){
+                return'<span class="note">(key)</span>';
+            }
+            return"";
+        }
+
+        function startEditing(){
+            current.editing = true;
+            current.notice = null;
+            drawRecord();
+        }
+
+        function cancelEditing(){
+            current.editing = false;
+            current.notice = null;
+            drawRecord();
+            reloadRecord();
+        }
+
+    //The fields whose input differs from the value the user started with
+        function collectChanges(){
+            const changes = {};
+            for (const input of document.querySelectorAll("#panel [data-column]")){
+                if (input.value !== input.dataset.original){
+                    changes[input.dataset.column] = input.value;
+                }
+            }
+            return changes;
+        }
+
+        async function saveEditing(){
+            const changes = collectChanges();
+            if (!Object.keys(changes).length){
+                current.notice = {type:"error", text:"Nothing changed"};
+                drawRecord();
+                return;
+            }
+            const {kind, id, data} = current;
+            let path, body;
+            if (kind === "sales"){
+                path = `/api/sales/${encodeURIComponent(id)}`;
+                body = {sql_version: data.sql?.version, nosql_version: data.nosql?.doc_version, changes};
+            }else{
+                path = `/api/rows/${encodeURIComponent(id)}`;
+                const version = data.storage === "nosql" ? data.nosql.version : data.sql.version;
+                body = {version, changes};
+            }
+
+            try{
+                current.data = await api(path,{method: "PATCH", body: JSON.stringify(body)});
+                current.editing = false;
+                const recalculated = kind === "sales" && ["Quantity", "Unit_Price", "Discount_Percentage", "Cost_Amount"].some(c=> c in changes);
+                current.notice = {
+                    type:"success",
+                    text:`Saved ${Object.keys(changes).length} change(s).` + (recalculated ? " sales Amount and Profit were recalculated." : ""),
+                };
+                drawRecord();
+                runSearch();
+                refreshSyncStatus();
+            }catch (error){
+                if (error.status === 409){
+                    current.notice = {type: "error", conflict: true , text:error.message};
+                }else if (error.status === 400){
+                    current.notice = {type: "error", list: error.message.split("; ")};
+                }else{
+                    current.notice = {type: "error", text: `Saving failed ${error.message}`};
+                }
+                drawRecord();
+                restoreTyped(changes);
+            }
+        }
+
+        // after failed save the panel is redraw
+        function restoreTyped(changes){
+            for (const [column, value] of Object.entries(changes)){
+                const input = document.querySelector(`#panel [data-column="${column}"]`);
+                if (input){
+                    input.value = value;
+                    input.classList.add("changed");
+                }
+            }
+        }
+
+        //A conflict: someone saved first. Load one version first and let the user redo the edit
+        async function reloadAfterConflict(){
+            current.editing = false;
+            current.notice = null;
+            await reloadRecord();
+            current.editing = true;
+            current.notice = { type: "error", text: "Loaded the latest version. Make your change again and save"};
+            drawRecord();
+        }
+
+        function noticeHtml(){
+            const n = current.notice;
+            if (!n) return "";
+            if (n.list) {
+                const items = n.list.map(t => `<li>${escapeHTML(t)}</li>`).join("");
+                return `<div class="notice error">Please fix: <ul>${items}</ul></div>`;
+            }
+            const button = n.conflict ? '<button id="reload-conflict"> load lastest version</button>' : "";
+            return `<div class="notice ${n.type}">${escapeHTML(n.text)}${button}</div>`;
+        }
 
         async function start(){
             schema = await api("/api/schema");

@@ -183,8 +183,8 @@ def _number(value, kind, low=None, high=None):
 SALE_RULES = {
     "Qunatity": lambda v: _number(v, int, low=1),
     "Unit_Price": lambda v: _number(v, Decimal, low=0),
-    "Cost_amount": lambda v: _number(v, Decimal, low=0),
-    "Discount_percentage": lambda v: _number(v, Decimal, low=0, high=100),
+    "Cost_Amount": lambda v: _number(v, Decimal, low=0),
+    "Discount_Percentage": lambda v: _number(v, Decimal, low=0, high=100),
     "Inventory_Level": lambda v: _number(v, int, low=0),
     "Customer_Age": lambda v: _number(v, int, low=0, high=120),
     "Customer_Rating": lambda v: _number(v, Decimal, low=1, high=5),
