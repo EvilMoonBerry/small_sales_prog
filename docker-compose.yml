@@ -53,6 +53,35 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
+
+  api:
+    build: .
+    command: sh -c "python -m app.startup && uvicorn app.api:app --host 0.0.0.0 --port 8000"
+    environment:
+      POSTGRES_URL: postgresql://${POSTGRES_USER:-ssales}:${POSTGRES_PASSWORD:-ssales}@postgres:5432/${POSTGRES_DB:-ssales}
+      MONGO_URL: mongodb://mongo:27017/?directConnection=true
+      MONGO_DB: ssales
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: python -m app.worker
+    environment:
+      POSTGRES_URL: postgresql://${POSTGRES_USER:-ssales}:${POSTGRES_PASSWORD:-ssales}@postgres:5432/${POSTGRES_DB:-ssales}
+      MONGO_URL: mongodb://mongo:27017/?directConnection=true
+      MONGO_DB: ssales
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+
 volumes:
   pgdata:
   mongodata:
