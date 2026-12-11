@@ -3,6 +3,9 @@
 An aplication that stores given data across a SQLdatabase (PostgreSQL) and NoSQL database (MongoDB).
 User can search and modify exsisting data
 
+> [!IMPORTANT]
+>DECLARATION OF USE OF AI: Anthropic: Claude was used help with creating Dockerfile and compose.yaml and debugging code 
+
 |Requirement | |
 |------------|-|
 |A program that uses SQL and NoSQLdatabase|PostgreSQL and MongoDB|
