@@ -20,6 +20,7 @@ User can search and modify exsisting data
 git clone <this repository>
 cd small_sales_prog
 docker compose up -d --build
+python -m app.worker
 ```
 Then open http://localhost:8000/
 
